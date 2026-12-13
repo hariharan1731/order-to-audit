@@ -12,7 +12,8 @@ concurrency:
 jobs:
   test:
     name: unit, integration and browser tests
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now 26.04, which Playwright 1.52 can't install browsers on.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +27,7 @@ jobs:
       - name: Run all tests with coverage
         run: mvn -B verify
       - name: Coverage summary
-        if: always()
+        if: always() && hashFiles('target/site/jacoco/jacoco.csv') != ''
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import csv
