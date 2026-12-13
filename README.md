@@ -227,3 +227,71 @@ cases and every other test pass. The test is deliberately **not** skipped or dis
 - Bootstrap, Bootstrap Icons and Chart.js load from a CDN, so the browser needs internet (the pages still work without it; icons and charts simply do not appear).
 - Offline order entry, FEFO batches and low-stock alerts are not built (stretch goals).
 - GSTINs are fictional placeholders.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B[Browser: Thymeleaf + Bootstrap] --> C[Controllers]
+  C --> S[Services: rules, transactions, audit]
+  S --> R[Repositories: Spring Data JPA]
+  R --> D[(PostgreSQL: constraints and triggers)]
+  S --> RP[Reports: HTML / CSV / Excel / PDF]
+  F[Flyway migrations V1–V13] --> D
+```
+
+### Order to cash, one request at a time
+
+```mermaid
+sequenceDiagram
+  actor S as Salesman
+  actor A as Admin
+  participant App
+  participant DB as PostgreSQL
+  S->>App: Submit order (one-time request id)
+  App->>DB: insert order (unique request id)
+  A->>App: Approve
+  App->>DB: check available = on hand − approved, undispatched
+  A->>App: Invoice and dispatch
+  App->>DB: lock sequence row → INV/2026-27/0001
+  App->>DB: lock stock balance → SALE movement
+  App->>DB: audit rows (same transaction)
+  A->>App: Record payment
+  App->>DB: allocate to invoices, update outstanding
+```
+
+### Who can do what
+
+```mermaid
+flowchart TD
+  L[Login: BCrypt, CSRF] --> Q{Role}
+  Q -->|Salesman| SA[/sales/]
+  Q -->|Production supervisor| PR[/production/, /stock/]
+  Q -->|Accountant| RE[/reports/, read-only /stock/]
+  Q -->|Admin| AD[everything except /owner/]
+  Q -->|Owner| OW[everything + dashboard]
+```
+
+## Quality
+
+| Check | Result (13 Dec 2026) |
+|---|---|
+| Tests | 593 pass, including 17 browser tests on Chromium, WebKit and Firefox |
+| Line coverage | 94.5% (services 94.9%) |
+| Branch coverage | 83.7% |
+| Secret scan (gitleaks, full history) | No findings |
+
+More: [case study](docs/CASE_STUDY.md) · [design note](docs/DESIGN_NOTE.md) · [benchmark working](docs/BENCHMARK.md) · [threat model](docs/THREAT_MODEL.md) · [changelog](CHANGELOG.md)
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Tests fail with "Could not find a valid Docker environment" | Start Docker Desktop; the tests start PostgreSQL in a container |
+| Port 8080 or 5432 already in use | Stop the other service, or set `SERVER_PORT` / change the port in `docker-compose.yml` |
+| Browser tests fail on a fresh machine | Run `mvn exec:java -e -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps chromium webkit"` once |
+| Demo logins rejected | Seeding only runs on an empty database with `APP_SEED_ENABLED=true`; run `docker compose down -v` and start again |
+
+## Known limitations
+No login throttling, no batch/expiry tracking, monthly overheads (rent, salaries) are not allocated, and GSTINs in
+the seed data are fictional. Not load-tested.
