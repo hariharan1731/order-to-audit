@@ -36,7 +36,7 @@ jobs:
           bm=sum(int(x['BRANCH_MISSED']) for x in r); bc=sum(int(x['BRANCH_COVERED']) for x in r)
           print(f"### Coverage\n| Lines | Branches |\n|---|---|\n| {100*lc/(lc+lm):.1f}% | {100*bc/(bc+bm):.1f}% |")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-and-coverage-reports
