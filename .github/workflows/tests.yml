@@ -22,8 +22,16 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
+      - name: Resolve dependencies (retries if Maven Central rate-limits the shared runner)
+        run: |
+          for attempt in 1 2 3 4; do
+            mvn -B -q test-compile && exit 0
+            echo "::warning::dependency resolution failed (attempt $attempt), retrying in $((attempt * 30)) s"
+            sleep $((attempt * 30))
+          done
+          exit 1
       - name: Install Playwright browsers and their system libraries
-        run: mvn -B -q test-compile exec:java -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps chromium webkit"
+        run: mvn -B -q exec:java -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps chromium webkit"
       - name: Run all tests with coverage
         run: mvn -B verify
       - name: Coverage summary
