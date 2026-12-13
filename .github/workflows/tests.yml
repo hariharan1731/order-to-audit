@@ -1,36 +1,44 @@
 name: tests
-
-# Runs the unit and integration tests (including the ones that start a throwaway PostgreSQL in Docker)
-# on every push to main and on every pull request.
-#
-# The three-browser Playwright tests (src/test/java/com/orderaudit/browser) are left out here: they need real
-# browsers installed on the machine and did not start on GitHub's runner ("Failed to create driver").
-# Run them on your own computer with a plain `mvn test`.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test:
+    name: unit, integration and browser tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: maven
-
-      - name: Run tests (everything except the browser tests)
-        run: mvn -B test -Dtest='!**/browser/*Test'
-
-      - name: Keep the test reports if something failed
-        if: failure()
-        uses: actions/upload-artifact@v4
+      - name: Install Playwright browsers and their system libraries
+        run: mvn -B -q test-compile exec:java -Dexec.classpathScope=test -Dexec.mainClass=com.microsoft.playwright.CLI -Dexec.args="install --with-deps chromium webkit"
+      - name: Run all tests with coverage
+        run: mvn -B verify
+      - name: Coverage summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import csv
+          r=list(csv.DictReader(open('target/site/jacoco/jacoco.csv')))
+          lm=sum(int(x['LINE_MISSED']) for x in r); lc=sum(int(x['LINE_COVERED']) for x in r)
+          bm=sum(int(x['BRANCH_MISSED']) for x in r); bc=sum(int(x['BRANCH_COVERED']) for x in r)
+          print(f"### Coverage\n| Lines | Branches |\n|---|---|\n| {100*lc/(lc+lm):.1f}% | {100*bc/(bc+bm):.1f}% |")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: surefire-reports
-          path: target/surefire-reports
+          name: test-and-coverage-reports
+          path: |
+            target/surefire-reports
+            target/site/jacoco
